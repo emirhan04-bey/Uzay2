@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Sevgi ✨</title>
+<style>
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  body, html {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #06020a;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  canvas {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    display: block;
+  }
+  #hint {
+    position: fixed;
+    bottom: 28px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(255, 220, 235, 0.7);
+    font-size: 13px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    pointer-events: none;
+    animation: pulse 2.2s infinite ease-in-out;
+    text-align: center;
+    width: 90%;
+    z-index: 10;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 0.35; }
+    50% { opacity: 0.9; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+<div id="hint">Ekrana Dokun ✨</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+
+let width = window.innerWidth || 360;
+let height = window.innerHeight || 740;
+let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+const PARTICLE_COUNT = 750;
+let particles = [];
+let targetPoints = [];
+let currentStage = 0;
+let angleY = 0;
+let time = 0;
+let pointer = { x: -9999, y: -9999, active: false };
+
+const palettes = [
+  ['#ff2a6d', '#ff5e8e', '#ffb3c6', '#ffd166'],
+  ['#ffd166', '#fca311', '#ff758f', '#ffffff'],
+  ['#ff4d6d', '#ff8fa3', '#fff0f3', '#ffd166'],
+  ['#c77dff', '#ff758f', '#ffd166', '#90e0ef']
+];
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  width = window.innerWidth || document.documentElement.clientWidth || 360;
+  height = window.innerHeight || document.documentElement.clientHeight || 740;
+  canvas.width = Math.floor(width * dpr);
+  canvas.height = Math.floor(height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  generateTargets(currentStage);
+}
+
+function getHeartPoints() {
+  const pts = [];
+  const scale = Math.min(width, height) * 0.022;
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const t = Math.random() * Math.PI * 2;
+    const r = Math.pow(Math.random(), 0.45);
+    const x = 16 * Math.pow(Math.sin(t), 3);
+    const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+    const z = (Math.random() - 0.5) * 10 * (1 - r * 0.5);
+    pts.push({
+      x: x * scale * r,
+      y: y * scale * r,
+      z: z * scale * 0.8
+    });
+  }
+  return pts;
+}
+
+function getTextPoints(textLines) {
+  const offCanvas = document.createElement('canvas');
+  const offCtx = offCanvas.getContext('2d');
+  offCanvas.width = Math.max(300, Math.floor(width));
+  offCanvas.height = Math.max(300, Math.floor(height));
+
+  const baseSize = textLines.length > 1
+    ? Math.min(width * 0.13, 64)
+    : Math.min(width * 0.22, 105);
+
+  offCtx.fillStyle = '#ffffff';
+  offCtx.textAlign = 'center';
+  offCtx.textBaseline = 'middle';
+  offCtx.font = `900 ${baseSize}px sans-serif`;
+
+  const lineHeight = baseSize * 1.25;
+  const startY = offCanvas.height / 2 - ((textLines.length - 1) * lineHeight) / 2;
+
+  textLines.forEach((line, idx) => {
+    offCtx.fillText(line, offCanvas.width / 2, startY + idx * lineHeight);
+  });
+
+  const imgData = offCtx.getImageData(0, 0, offCanvas.width, offCanvas.height).data;
+  const sampled = [];
+  const step = Math.max(3, Math.floor(Math.min(offCanvas.width, offCanvas.height) / 110));
+
+  for (let y = 0; y < offCanvas.height; y += step) {
+    for (let x = 0; x < offCanvas.width; x += step) {
+      const alpha = imgData[(y * offCanvas.width + x) * 4 + 3];
+      if (alpha > 100) {
+        sampled.push({
+          x: x - offCanvas.width / 2,
+          y: y - offCanvas.height / 2,
+          z: (Math.random() - 0.5) * 24
+        });
+      }
+    }
+  }
+
+  const pts = [];
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    if (sampled.length > 0) {
+      const p = sampled[i % sampled.length];
+      pts.push({
+        x: p.x + (Math.random() - 0.5) * 3,
+        y: p.y + (Math.random() - 0.5) * 3,
+        z: p.z
+      });
+    } else {
+      pts.push({
+        x: (Math.random() - 0.5) * 120,
+        y: (Math.random() - 0.5) * 120,
+        z: 0
+      });
+    }
+  }
+  return pts;
+}
+
+function getInfinityPoints() {
+  const pts = [];
+  const scale = Math.min(width, height) * 0.34;
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const t = (i / PARTICLE_COUNT) * Math.PI * 2;
+    const spread = (Math.random() - 0.5) * 24;
+    const denom = 1 + Math.sin(t) * Math.sin(t);
+    const x = (scale * Math.cos(t)) / denom;
+    const y = (scale * Math.sin(t) * Math.cos(t)) / denom;
+    const z = Math.sin(t * 3) * 40 + (Math.random() - 0.5) * 20;
+    pts.push({
+      x: x + spread,
+      y: y + spread,
+      z: z
+    });
+  }
+  return pts;
+}
+
+function generateTargets(stage) {
+  if (stage === 0) targetPoints = getHeartPoints();
+  else if (stage === 1) targetPoints = getTextPoints(['SEVGİ']);
+  else if (stage === 2) targetPoints = getTextPoints(['İYİ Kİ', 'VARSIN']);
+  else targetPoints = getInfinityPoints();
+
+  const currentPalette = palettes[stage % palettes.length];
+  particles.forEach((p, i) => {
+    const tp = targetPoints[i % targetPoints.length];
+    p.tx = tp.x;
+    p.ty = tp.y;
+    p.tz = tp.z;
+    p.color = currentPalette[i % currentPalette.length];
+  });
+}
+
+class Particle {
+  constructor() {
+    this.x = (Math.random() - 0.5) * 260;
+    this.y = (Math.random() - 0.5) * 260;
+    this.z = (Math.random() - 0.5) * 200;
+    this.tx = 0;
+    this.ty = 0;
+    this.tz = 0;
+    this.vx = 0;
+    this.vy = 0;
+    this.vz = 0;
+    this.size = Math.random() * 2.4 + 1.4;
+    this.color = '#ff2a6d';
+    this.sparkleOffset = Math.random() * Math.PI * 2;
+  }
+
+  update(rotY, beatScale) {
+    const cosY = Math.cos(rotY);
+    const sinY = Math.sin(rotY);
+
+    let rx = this.tx * cosY - this.tz * sinY;
+    let rz = this.tz * cosY + this.tx * sinY;
+    let ry = this.ty;
+
+    if (currentStage === 0) {
+      rx *= beatScale;
+      ry *= beatScale;
+      rz *= beatScale;
+    }
+
+    const ease = 0.07;
+    this.vx += (rx - this.x) * ease;
+    this.vy += (ry - this.y) * ease;
+    this.vz += (rz - this.z) * ease;
+
+    this.vx *= 0.82;
+    this.vy *= 0.82;
+    this.vz *= 0.82;
+
+    this.x += this.vx;
+    this.y += this.vy;
+    this.z += this.vz;
+
+    const fov = 450;
+    const scale = fov / Math.max(120, fov + this.z + 180);
+    const screenX = width / 2 + this.x * scale;
+    const screenY = height / 2 + this.y * scale;
+
+    if (pointer.active) {
+      const dx = screenX - pointer.x;
+      const dy = screenY - pointer.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0 && dist < 85) {
+        const force = (85 - dist) / 85;
+        this.vx += (dx / dist) * force * 6;
+        this.vy += (dy / dist) * force * 6;
+      }
+    }
+
+    return { screenX, screenY, scale };
+  }
+
+  draw(proj) {
+    const alpha = Math.min(1, Math.max(0.45, 0.75 + 0.25 * Math.sin(time * 4 + this.sparkleOffset)));
+    const radius = Math.max(1.2, this.size * proj.scale);
+
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = this.color;
+    ctx.beginPath();
+    ctx.arc(proj.screenX, proj.screenY, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+for (let i = 0; i < PARTICLE_COUNT; i++) {
+  particles.push(new Particle());
+}
+resize();
+window.addEventListener('resize', resize);
+
+let touchStartX = 0, touchStartY = 0;
+
+window.addEventListener('pointerdown', (e) => {
+  pointer.active = true;
+  pointer.x = e.clientX;
+  pointer.y = e.clientY;
+  touchStartX = e.clientX;
+  touchStartY = e.clientY;
+});
+
+window.addEventListener('pointermove', (e) => {
+  if (pointer.active) {
+    pointer.x = e.clientX;
+    pointer.y = e.clientY;
+  }
+});
+
+window.addEventListener('pointerup', (e) => {
+  pointer.active = false;
+  const moveDist = Math.hypot(e.clientX - touchStartX, e.clientY - touchStartY);
+  if (moveDist < 15) {
+    currentStage = (currentStage + 1) % 4;
+    particles.forEach(p => {
+      p.vx += (Math.random() - 0.5) * 24;
+      p.vy += (Math.random() - 0.5) * 24;
+      p.vz += (Math.random() - 0.5) * 24;
+    });
+    generateTargets(currentStage);
+
+    if (currentStage === 1) hint.textContent = 'Sevgi ✨';
+    else if (currentStage === 2) hint.textContent = 'İyi ki varsın ❤️';
+    else if (currentStage === 3) hint.textContent = 'Sonsuza dek ∞';
+    else hint.textContent = 'Ekrana Dokun ✨';
+  }
+});
+
+function animate() {
+  time += 0.025;
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 0.25;
+  ctx.fillStyle = '#06020a';
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.globalCompositeOperation = 'lighter';
+
+  if (currentStage === 0 || currentStage === 3) {
+    angleY += 0.015;
+  } else {
+    angleY = Math.sin(time * 0.8) * 0.22;
+  }
+
+  const beatScale = 1 + Math.pow(Math.sin(time * 3), 6) * 0.08;
+
+  for (let i = 0; i < particles.length; i++) {
+    const proj = particles[i].update(angleY, beatScale);
+    particles[i].draw(proj);
+  }
+
+  requestAnimationFrame(animate);
+}
+
+animate();
+</script>
+</body>
+</html>
